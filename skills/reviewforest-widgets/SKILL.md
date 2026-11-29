@@ -5,26 +5,12 @@ description: Display your ReviewForest reviews on your website. Embed an officia
 
 # ReviewForest Widget Integration
 
-Integrate ReviewForest review widgets into any website. Two approaches:
+Show ReviewForest reviews on any website. Confirm the approach (default: **widget embed**) and collect the prerequisite:
 
-1. **Widget embed (recommended)** — Create and customize a widget in the ReviewForest dashboard, then add a small code snippet to the site. 7 widget types available. Works with any site.
-2. **Custom rendering via API** — Fetch review data from the ReviewForest API and render it in the user's own framework (React, Vue, HTML, etc.). No external JavaScript. Full styling control.
-
-## Which Approach?
-
-- **Default for most cases** → Use **Approach 1: Widget Embed**. The user creates and configures the widget in the dashboard (appearance, which reviews to show, sorting, etc.), then adds the embed snippet. Works with any site — custom (React, Vue, Next.js) or CMS (WordPress, Squarespace, Wix).
-- **User needs a fully custom design** that the pre-built widgets can't achieve → Use **Approach 2: Custom Rendering via API**
-
-## Getting Started
-
-Ask the user which approach they want:
-
-- **Widget embed** — the user creates a widget at https://app.reviewforest.org/website-widgets/add (or copies the snippet from an existing one at https://app.reviewforest.org/website-widgets/installed), then provides the embed snippet (or just the UUID). See **Approach 1**.
-- **Custom rendering** — the user creates an API key with the **Website-Widgets** scope at https://app.reviewforest.org/integrations/public-api. See **Approach 2**. Detailed API reference: [references/api.md](references/api.md)
+1. **Widget embed (recommended)** — works with any site, custom (React, Vue, Next.js) or CMS (WordPress, Squarespace, Wix). The user creates a widget at https://app.reviewforest.org/website-widgets/add (existing ones: https://app.reviewforest.org/website-widgets/installed) and gives you the embed snippet or its UUID. See **Approach 1**.
+2. **Custom rendering via API** — for a fully custom design without external JavaScript. The user also creates a widget in the dashboard and gives you its UUID; its reviews and totals need no API key. Only extra forest data, such as per-platform scores, needs a **Website-Widgets** API key, used on the server or at build time. See **Approach 2** and [references/api.md](references/api.md).
 
 ## Approach 1: Widget Embed (Recommended)
-
-Create a widget at https://app.reviewforest.org/website-widgets/add, customize it, then install the embed snippet on the site. Existing widgets can be managed at https://app.reviewforest.org/website-widgets/installed.
 
 ### Embed Snippet
 
@@ -35,28 +21,29 @@ The snippet consists of two parts — a script tag (included once) and a div for
 <div class="reviewforest-app-WIDGET_UUID_HERE"></div>
 ```
 
-The user will usually provide the full snippet with their UUID. If they only provide the UUID, construct the snippet above replacing `WIDGET_UUID_HERE`.
+If the user only provides the UUID, build the snippet above with it.
 
 ### Widget Types and Placement
 
 | Widget | Supports Floating | Placement Notes |
 |--------|:-----------------:|-----------------|
-| Testimonials carousel | No | Place where user wants. Needs a wide container — use a full-width or centered container (like Bootstrap/Tailwind `container`). Avoid narrow fixed-width parents. |
-| Review forest page | No | Full-page widget. Give it maximum width — ideally no container constraints, or only a centered container. Do not place inside narrow columns. |
-| Review score badge | Yes | See floating vs fixed position below |
+| Testimonials carousel | No | Needs a wide container — use a full-width or centered container (like Bootstrap/Tailwind `container`). Avoid narrow fixed-width parents. |
+| Review list | No | Large widget, like the carousel: give it a wide container. |
+| Review forest page | No | Full-page widget. Give it maximum width — ideally no container constraints, or only a centered container. |
+| Review score badge | Yes | See floating vs fixed position below. Single forests only |
 | Tree counter badge | Yes | See floating vs fixed position below |
-| 2-in-1 badge | Yes | See floating vs fixed position below |
-| Mini review score | No | Compact — place inline where user wants |
+| 2-in-1 badge | Yes | See floating vs fixed position below. Single forests only |
+| Mini review score | No | Compact — place inline where user wants. Single forests only |
 | Mini tree counter | No | Compact — place inline where user wants |
 
-All widgets use container queries and will adapt to their parent's width, but large widgets (carousel, forest page) will look poor in narrow containers.
+All widgets adapt to their parent's width, but the large ones look poor in narrow containers.
 
 ### Floating vs Fixed Position
 
-Badge widgets (Review score badge, Tree counter badge, 2-in-1 badge) support two behaviors, configured in the dashboard. Ask the user which behavior they chose:
+Badge widgets support two behaviors, set in the dashboard. Ask the user which one they chose:
 
-- **Floating:** Place the `<div>` before the closing `</body>` tag. The widget will float over the page in a fixed position.
-- **Fixed position:** Place the `<div>` exactly where the user wants it in the page layout.
+- **Floating:** place the `<div>` right before `</body>`; the badge floats in a bottom corner of the window (left or right, set in the dashboard).
+- **Fixed position:** place the `<div>` exactly where the user wants it in the layout.
 
 ### Multiple Widgets
 
@@ -68,214 +55,103 @@ Include the script tag only once. Add multiple `<div>` elements with different U
 <div class="reviewforest-app-UUID_2"></div>
 ```
 
+### Content Security Policy
+
+If the site sends a Content Security Policy, add these sources without removing existing ones:
+
+- `script-src`: `https://widgets.reviewforest.org` (with a nonce and `'strict-dynamic'`, put the site's nonce on the widget `<script>` tag instead)
+- `connect-src`: `https://api.reviewforest.org`, `https://cdn.comvi.io`
+- `img-src`: `https://widgets.reviewforest.org`, `https://api.reviewforest.org` and the reviewer photo hosts `https://*.googleusercontent.com`, `https://*.ggpht.com`, `https://*.fbcdn.net`, `https://*.fbsbx.com`
+
+If you add a directive the policy doesn't have yet, start it with the `default-src` sources so the site's own scripts, requests and images keep loading. Widgets still on version 1.0 inject inline styles: update them to 2.0 in the dashboard where it's available rather than loosening the policy. The review forest page widget also loads a Mapbox map; check the console for blocked requests.
+
 ## Approach 2: Custom Rendering via API
 
-Fetch data from the ReviewForest API and render reviews in the user's framework. Use this when the pre-built widgets don't fit the user's design needs. No external scripts needed. Requires an API key.
+Fetch the data from the ReviewForest API and render it in the user's framework, without external scripts.
 
-### Prerequisites
+### Step 1: Fetch Data
 
-The user needs an API key. Create one at https://app.reviewforest.org/integrations/public-api
+**Public pages (default, no API key).** Use the two keyless widget routes; they allow CORS, so the browser can call them. The widget's dashboard settings decide which reviews appear, and reviews whose reviewer asked to be anonymized are left out:
 
-**Important:** When creating the API key, select the **Website-Widgets** scope. This scope only exposes the read-only endpoints widgets need, so the key is safe to use in client-side JavaScript and cannot reach the rest of the user's data. The key will be visible in the page source — that's expected and safe with this scope.
+- `GET https://api.reviewforest.org/v1/widgets?uuids={uuid}` returns `{ count, data: [widget] }` with `widget.forestId` and `widget.data`: `score`, `reviewAmountOnPlatform` (the review count the badges show; `reviewAmount` counts only the reviews imported into ReviewForest), `totalTreeAmount`, `slug`, `displaySettings`, and `platforms[]` for single forests. An unknown or deleted UUID answers `200` with an empty `data`: render nothing. Each call counts as an impression of the widget, so don't poll it.
+- `GET https://api.reviewforest.org/v1/widgets/{uuid}/reviews` returns the reviews the widget shows, paged with the widget's own page size: `name`, `score`, `date`, `text`, `texts[]`, `ratings[]`, `title`, `platformType`, `profilePicture`, `url`, each only when set.
 
-The scope grants read-only access to exactly these endpoints — use only these:
+Use these for every public page, also when it is rendered on the server or at build time.
 
-- `GET /v1/forests`
-- `GET /v1/forests/{forestId}`
-- `GET /v1/forests/{forestId}/reviews`
-- `GET /v1/forests/{forestId}/trees`
+**Extra forest data (server or build time only).** Only when the page needs something the widget routes don't return, such as per-platform scores and names or tree counts by period, or for views behind a login. These routes need a **Website-Widgets** key: at https://app.reviewforest.org/integrations/public-api the user clicks **Create new key** and sets **Type of data access** to **Website-Widgets** (the default is Read-only); the account has to be activated first. Send it as the header `apikey: YOUR_API_KEY` from the server or the build, never from the browser, and pass on only the fields the page shows.
 
-All API requests require the `apikey` header:
+- `GET /v1/forests/{forestId}` (use `widget.forestId`; `GET /v1/forests?pageSize=100` lists all forests) returns `name`, `slug`, `score` (a string, e.g. "4.8"), `reviewAmountOnPlatform`, `totalTreeAmount`, `reviewTreeAmount`, `additionalTreeAmount`, `treeNumbers` by period, and `platforms[]` with `type`, `typeDisplayName`, `name` (the listing name, not the platform), `score` and `reviewAmountOnPlatform`. Brand forests (`type: "brand"`) have no `platforms`; theirs sit under `channels[]`, one forest object per channel.
+- `GET /v1/forests/{forestId}/reviews` is the forest's review list with plain `text` only, for views behind a login.
+- `GET /v1/forests/{forestId}/trees` lists tree records (`review` or `additionalTree`, with `plantingProject` and `pageTreeUrl`). On a public page show trees only as counts or with their date and planting project; this feed's reviewer details belong behind a login, because it can still carry copies of anonymized reviews and trees that are not settled yet.
 
-```
-apikey: YOUR_API_KEY
-```
+**What the Website-Widgets key can read:** only these forest routes and the widget routes, read-only, for **every** forest in the account. It can't write or read invoices or user data, and the responses leave out email addresses, billing references and Google/Facebook tokens; everything else becomes public if the key ends up in a page. Never put a **Read-only** or **Full access** key into frontend code; if you're not sure which type a key has, ask. Details: [references/api.md](references/api.md#the-website-widgets-key).
 
-### What can be displayed
+### Step 2: Render
 
-Clarify with the user what they want to show. Available data:
+Build the UI with the fetched data, in the user's framework and following the project's existing patterns: components in React, templates in Vue, semantic markup with minimal JavaScript for static HTML.
 
-- **Aggregate score** — overall rating (e.g. "4.8")
-- **Review count** — total number of reviews
-- **Tree count** — total, from reviews, additional, or broken down by period
-- **Platform info** — connected platforms with per-platform scores and review counts
-- **Individual reviews** — reviewer name, score, text, date, platform
-- **Individual trees** — a feed of planted trees: planter name, date, and either the source review (score/text/platform) or the occasion for manually planted ones
-- **Forest link** — link to the public forest page
+**Security:** names and review texts are user-generated content from external platforms. Never render them via `innerHTML` or anything else that allows HTML injection; use `textContent`, `{{ }}` in Vue or `{}` in JSX. Structured review text may contain basic HTML: render it as plain text, or sanitize it first with a library like [DOMPurify](https://github.com/cure53/DOMPurify) before `v-html` or `dangerouslySetInnerHTML`.
 
-If showing individual reviews, ask about:
-- **Sorting** — by date or name
-- **Filtering** — show only reviews with text, or all
-
-### Step 1: Get Forest ID
-
-```
-GET https://api.reviewforest.org/v1/forests?pageSize=100&page=1
-```
-
-Returns `{ query, count, data: [Forest, ...] }`. Each forest has an `id` (string) needed for subsequent requests.
-
-Always request `pageSize=100` when listing forests. If `count` is greater than the number of items returned, fetch additional pages until you have the full list.
-
-If the user has one forest overall, use it automatically. If multiple, show the complete list (use `name` to identify) and let the user choose.
-
-Query params: `sortBy` (createdAt/name/score/reviewAmount/totalTreeAmount), `order` (asc/desc), `pageSize` (10/15/20/25/50/100), `page`.
-
-### Step 2: Get Forest Data
-
-```
-GET https://api.reviewforest.org/v1/forests/{forestId}
-```
-
-Returns the forest object directly (not wrapped in an array).
-
-Key fields:
-- `name` — business/forest name
-- `slug` — forest page slug (link to `https://reviewforest.org/{slug}`)
-- `score` — aggregate rating (string, e.g. "4.8")
-- `reviewAmount` — total review count
-- `totalTreeAmount` — total trees planted
-- `reviewTreeAmount` — trees from reviews
-- `additionalTreeAmount` — manually planted trees
-- `treeNumbers` — tree counts by period (`thisPeriod`, `thisWeek`, `thisMonth`, `thisYear`, `lastPeriod`, `lastWeek`, `lastMonth`, `lastYear`)
-- `platforms[]` — connected platforms, each with:
-  - `type` — platform identifier (e.g. "google")
-  - `typeDisplayName` — human-readable platform name (e.g. "Google")
-  - `name` — business listing name on that platform (NOT the platform name)
-  - `score` — platform-specific rating
-  - `reviewAmount` — reviews on that platform
-
-### Step 3: Get Reviews (optional)
-
-```
-GET https://api.reviewforest.org/v1/forests/{forestId}/reviews
-```
-
-Only needed if the user wants to display individual reviews. If they only need the aggregate score, tree count, or platform info — Step 2 is enough.
-
-Returns `{ query, count, data: [Review, ...] }`.
-
-Query params: `sortBy` (date/name), `order` (asc/desc), `pageSize` (10/15/20/25/50/100), `page`, `showReviewOnlyWithText` (true/false — filter to only show reviews that have text).
-
-Ask the user how they want reviews sorted and whether to show only reviews with text.
-
-Key fields from each review:
-- `name` — reviewer display name
-- `score` — 1-5 star rating (integer)
-- `title` — review title (may be null)
-- `text` — review text (may be null)
-- `texts[]` / `ratings[]` — structured review (see Review Text Structure below)
-- `date` — ISO date string
-- `platformType` — source platform (see platform types below)
-
-### Step 4: Get Trees (optional)
-
-```
-GET https://api.reviewforest.org/v1/forests/{forestId}/trees
-```
-
-Only needed if the user wants to display the individual planted trees (a "tree feed") rather than just the aggregate tree counts from Step 2.
-
-Returns `{ query, count, data: [Tree, ...] }`.
-
-Query params: `sortBy` (date/name), `order` (asc/desc), `pageSize` (10/15/20/25/50/100), `page`.
-
-Each tree has a `type`:
-- **`review`** — planted from a review. Has `name` (planter), `date`, `score`, `title`, `text` (and possibly `texts[]`/`ratings[]`), `platformType`, and `url` (link to the original review on the source platform).
-- **`additionalTree`** — manually planted. Has `name`, `date`, and `occasion` instead of review data.
-
-Both also include `pageTreeUrl` (link to the tree on the forest page) and `plantingProject` (project name). `text` is user-generated content — the same XSS rules in Step 5 apply.
-
-See [references/api.md](references/api.md) for the full Tree object.
-
-### Step 5: Render
-
-Build UI components using the fetched data. What to render depends on the user's needs — a full review listing, a tree feed, just a score badge, a tree counter, or any combination.
-
-Use the user's framework and match existing code patterns. For React — create components, for Vue — use templates, for static HTML — use semantic markup with minimal JavaScript. Do not default to building DOM entirely through JavaScript unless the project already does this.
-
-**Security:** API data includes user-generated content (review text, names) from external platforms. Never render it via `innerHTML` or other methods that allow HTML injection. Use safe methods: `textContent` in vanilla JS, `{{ }}` in Vue, `{}` in JSX (React escapes by default). Structured review text may contain basic HTML formatting — if you don't need that formatting, render it as plain text. If you do want to keep it, sanitize first with a library like [DOMPurify](https://github.com/cure53/DOMPurify), then pass the sanitized output to `v-html` (Vue) or `dangerouslySetInnerHTML` (React). Never feed raw API text into those APIs.
+- **Links and photos:** accept only `http:` and `https:` URLs for `url` and `profilePicture` before using them in `href` or `src`, and leave them out otherwise; escaping does not make a URL safe. For example `const safeUrl = v => { try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };`
+- **Display settings:** apply `displaySettings` like the embed widgets: initials only when `showReviewerInitialOnly` is true, no text and stars when `showReviewTextAndScore` is false. The API returns full names either way.
+- **Star ratings:** 1-5 per review, sometimes with a decimal (render partial stars or round); render stars only when `Number.isFinite(score)`.
+- **Errors:** check `res.ok` and that the widget lookup isn't empty; on error hide the section rather than rendering `undefined`.
+- **Caching:** on static or SSR frameworks (Next.js, Astro, Nuxt) fetch at build time or on the server and revalidate periodically; on pure client-side sites a short `sessionStorage` cache avoids refetching on each navigation.
+- **Forest link:** always link to the forest page `https://reviewforest.org/{slug}`.
+- **Content Security Policy:** allow `https://api.reviewforest.org` for connections, the photo hosts from Approach 1 for images, and `https://www.google.com` plus `https://*.gstatic.com` for the logo service below.
 
 ### Review Text Structure
 
-Reviews can have two formats:
+Reviews from the widget feed and the tree feed come in two formats (`/forests/{forestId}/reviews` returns plain `text` only):
 
-- **Simple:** `text` field contains the full review text as a string
-- **Structured:** `texts[]` and/or `ratings[]` arrays — review broken down by topics. Each element has `id` (topic key) and `text` (may contain basic HTML formatting — sanitize before rendering).
+- **Simple:** `text` holds the whole review text; it can be missing.
+- **Structured:** `texts[]` and/or `ratings[]` break the review down by topic; combine both if present. Items usually are `{ id, text }`, where `text` may contain basic HTML (sanitize it); a few Kununu items are plain strings, render those as they are. If neither array has entries, use `text`.
 
-A review may have `texts` only, `ratings` only, or both — combine them when rendering. When rendering, check for `texts`/`ratings` arrays first. If present, render each topic with its heading and text. If neither array is present, fall back to the plain `text` field.
+Topic keys and their display labels: [references/api.md](references/api.md).
 
-See [references/api.md](references/api.md) for the full list of topic keys and their display labels.
+### Platforms
 
-### Platform Types
+Prefer the API's `platforms[].typeDisplayName` for the platform name, not `platforms[].name` (the business listing). For logos use Google's favicon service, `https://www.google.com/s2/favicons?domain=DOMAIN&sz=SIZE`. For a `platformType` not in this table, capitalize the raw value; the list grows over time.
 
-| Type | Display Name | Category |
-|------|-------------|----------|
-| `google` | Google | Business |
-| `facebook` | Facebook | Business |
-| `trustpilot` | Trustpilot | Business |
-| `amazon` | Amazon | Product |
-| `kununu` | Kununu | Employee |
-| `glassdoor` | Glassdoor | Employee |
-| `applePodcasts` | Apple Podcasts | Business |
-| `g2` | G2 | Business |
-| `gartner` | Gartner | Business |
-| `provenexpert` | ProvenExpert | Business |
-| `appleappstore` | App Store | Application |
-| `googleplaystore` | Google Play | Application |
-| `trustedshops` | Trusted Shops | Business |
-| `reviewforest` | ReviewForest Direct | Business |
-| `omr` | OMR | Business |
-
-### Platform Logos
-
-To show platform logos, map `platformType` to domain and use Google's favicon service:
-
-```
-https://www.google.com/s2/favicons?domain=DOMAIN&sz=SIZE
-```
-
-| Platform Type | Domain |
-|--------------|--------|
-| `google` | google.com |
-| `facebook` | facebook.com |
-| `trustpilot` | trustpilot.com |
-| `amazon` | amazon.com |
-| `kununu` | kununu.com |
-| `glassdoor` | glassdoor.com |
-| `applePodcasts` | podcasts.apple.com |
-| `g2` | g2.com |
-| `gartner` | gartner.com |
-| `provenexpert` | provenexpert.com |
-| `appleappstore` | apps.apple.com |
-| `googleplaystore` | play.google.com |
-| `trustedshops` | trustedshops.com |
-| `reviewforest` | reviewforest.org |
-| `omr` | omr.com |
+| Type | Display Name | Domain |
+|------|-------------|--------|
+| `google` | Google | google.com |
+| `facebook` | Facebook | facebook.com |
+| `trustpilot` | Trustpilot | trustpilot.com |
+| `amazon` | Amazon | amazon.com |
+| `kununu` | Kununu | kununu.com |
+| `glassdoor` | Glassdoor | glassdoor.com |
+| `applepodcasts` | Apple Podcasts | podcasts.apple.com |
+| `g2` | G2 | g2.com |
+| `gartner` | Gartner | gartner.com |
+| `provenexpert` | ProvenExpert | provenexpert.com |
+| `appleappstore` | App Store | apps.apple.com |
+| `googleplaystore` | Google Play | play.google.com |
+| `trustedshops` | Trusted Shops | trustedshops.com |
+| `reviewforest` | ReviewForest | reviewforest.org |
+| `omr` | OMR | omr.com |
+| `tripadvisor` | Tripadvisor | tripadvisor.com |
 
 ### Example (Reference Only)
 
-This is a minimal reference for correct API usage patterns. Do not copy-paste — adapt to the user's framework and project structure.
+A minimal reference for the API usage. Do not copy-paste; adapt it to the user's framework and project.
 
 ```javascript
-// Fetch forest data and reviews
 const API = 'https://api.reviewforest.org/v1';
-const headers = { apikey: 'USER_API_KEY' };
 
-const forest = await fetch(`${API}/forests/${forestId}`, { headers }).then(r => r.json());
-const { data: reviews } = await fetch(`${API}/forests/${forestId}/reviews?pageSize=10&showReviewOnlyWithText=true`, { headers }).then(r => r.json());
+// Public page: keyless widget routes, with the UUID of a widget the user created.
+async function loadWidgetReviews(widgetUuid) {
+  const getJson = async (url) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`ReviewForest API ${res.status}`); // caller hides the section
+    return res.json();
+  };
+  const { data: [widget] } = await getJson(`${API}/widgets?uuids=${encodeURIComponent(widgetUuid)}`);
+  if (!widget) return null; // unknown or deleted UUID
+  const { data: reviews } = await getJson(`${API}/widgets/${encodeURIComponent(widgetUuid)}/reviews`);
+  return { widget, reviews };
+}
 
-// forest.score, forest.reviewAmount, forest.totalTreeAmount, forest.slug
-// forest.platforms[].type, forest.platforms[].typeDisplayName, forest.platforms[].score
-
-// reviews[].name, reviews[].score, reviews[].text, reviews[].title
-// reviews[].texts[] / reviews[].ratings[] — structured, sanitize HTML before rendering
-// reviews[].platformType
+// Optional extra forest data, on the server or at build time only:
+// const forest = await fetch(`${API}/forests/${widget.forestId}`, { headers: { apikey: process.env.RF_API_KEY } }).then(r => r.json());
 ```
-
-### Design Guidance
-
-- **CORS:** The API supports CORS — call endpoints directly from browser JavaScript, no backend proxy needed
-- **Platform name:** Use `platforms[].typeDisplayName` for the human-readable platform name, NOT `platforms[].name` which is the business listing name
-- **Forest link:** Always link to the forest page: `https://reviewforest.org/{slug}`
-- **Star ratings:** 1-5 per review; aggregate `score` on the forest (e.g. "4.8")

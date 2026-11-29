@@ -6,24 +6,35 @@ Full interactive documentation: https://reviewforest.org/apidoc/ | Swagger: http
 
 ## Authentication
 
-All endpoints require the `apikey` header:
+The forest endpoints in this reference require the `apikey` header:
 
 ```
 apikey: YOUR_API_KEY
 ```
 
-Create an API key at https://app.reviewforest.org/integrations/public-api. Select the **Website-Widgets** scope — it exposes only the read-only endpoints widgets need, keeping the key safe for client-side JavaScript and unable to reach the user's other data.
+### The Website-Widgets key
 
-The **Website-Widgets** scope grants read-only access to exactly these endpoints, and nothing else:
+Create the key at https://app.reviewforest.org/integrations/public-api with the access type **Website-Widgets** (API scope `website-display`; the default is Read-only, and the account has to be activated first). The key list shows each key's type in the **Data access** column.
 
-- `GET /v1/forests`
-- `GET /v1/forests/{forestId}`
-- `GET /v1/forests/{forestId}/reviews`
-- `GET /v1/forests/{forestId}/trees`
+A Website-Widgets key can only read, and only these seven routes:
+
+| Route | Returns |
+|-------|---------|
+| `GET /v1/forests` | all review forests in the account |
+| `GET /v1/forests/{forestId}` | one forest with its platforms |
+| `GET /v1/forests/{forestId}/reviews` | a forest's reviews |
+| `GET /v1/forests/{forestId}/trees` | a forest's planted trees |
+| `GET /v1/widgets` | the account's widgets and their settings |
+| `GET /v1/widgets/{uuid}` | one widget's settings and summary data |
+| `GET /v1/widgets/{uuid}/reviews` | the reviews one widget shows, after its dashboard filters. Public: it answers without any key |
+
+Every other route that needs a key answers `401` or `403`, and methods other than `GET` get `403`. Two widget routes answer without any key; see [Keyless widget routes](#keyless-widget-routes).
+
+The responses leave out email addresses, billing and subscription references, the access tokens and owner details of connected Google and Facebook accounts, and the tree fields `invoiceNumber` and `unPaid`. Everything else these routes return is readable for **every** forest in the account, including platform listing IDs (`platforms[].keys`), widget settings, the account's company ID, plan and subscription status, and each forest's planting limit. So keep the key on the server or in the build, and create a separate key for the website so it can be deleted on its own. Never put a **Read-only** or **Full access** key into frontend code: those also read invoices and account details, and Full access can change data.
 
 ## Pagination
 
-All list endpoints support pagination via query parameters:
+The forest list endpoints support pagination via query parameters:
 
 | Parameter | Type | Default | Values |
 |-----------|------|---------|--------|
@@ -40,7 +51,7 @@ Paginated responses include:
 }
 ```
 
-`count` is the total number of items. Use `count` and `pageSize` to calculate total pages.
+`count` is the total number of items. Use `count` and the `pageSize` from the response's `query` to calculate total pages. The widget review feed (`GET /v1/widgets/{uuid}/reviews`) uses the widget's own reviews-per-page setting when you don't pass `pageSize`, so take the page size from its response too, never assume 10.
 
 ---
 
@@ -58,7 +69,7 @@ When letting a user choose a forest, request `pageSize=100` first. If `count` is
 | `order` | string | `desc` | `asc`, `desc` |
 | `pageSize` | number | `10` | `10`, `15`, `20`, `25`, `50`, `100` |
 | `page` | number | `1` | any positive integer |
-| `platformTypes` | string | `all` | comma-separated platform types |
+| `platformTypes` | string | _(omit)_ | comma-separated platform types; omit to include all. Values must be valid platform types — passing `all` returns `400` |
 
 **Response:**
 
@@ -204,10 +215,11 @@ Key notes:
 - `platforms[].name` is the business listing name on that platform, NOT the platform display name. Use `platforms[].typeDisplayName` for the human-readable platform name.
 - `score` is a string (e.g. "4.8"), not a number.
 - `category`: "business", "employee", "product", "application", or null (for brand forests).
-- `type`: "single" (regular forest) or "brand" (brand forest combining multiple forests).
+- `type`: "single" (regular forest) or "brand" (brand forest combining multiple forests). **Brand forests have no `platforms`/`platformsOrder`** — instead they return a `channels[]` array, where each channel is itself a forest object (with its own `platforms[]`). Guard for `platforms` being absent before iterating it.
 - `reviewAmount` — reviews imported into ReviewForest; `reviewAmountOnPlatform` — total reviews on the source platform(s). Both exist at forest level and per platform.
 - `plantingReviewLimit`: -1 means unlimited.
-- `displaySettings.logo` — the customer's logo uploaded for their forest page. Can be a string URL or an object with `variants` (keys: `emailLogo`, `public`, `pageLogo`). Use `variants.pageLogo` for display.
+- `displaySettings.showReviewerInitialOnly` and `displaySettings.showReviewTextAndScore` are the customer's choices for how reviews appear. The embed widgets show initials instead of the full name when the first is true, and hide review text and stars when the second is false. The API returns full names and texts either way, so custom rendering has to apply both settings itself.
+- `displaySettings.logo` — URL of the customer's logo for their forest page (the API already resolves it to the page-logo version), or `null`. Use the string as-is.
 - `platforms[].keys` — platform-specific identifiers. Different per platform type: `placeId` (Google), `companyWebsite` (Trustpilot), `fbPageId` (Facebook), etc.
 
 ---
@@ -236,87 +248,27 @@ List reviews for a forest.
     {
       "name": "John D.",
       "score": 5,
-      "title": "Great experience",
       "text": "Excellent service and great to see trees being planted!",
       "date": "2025-12-15T10:30:00.000Z",
-      "platformType": "google"
+      "platformType": "google",
+      "url": "https://reviewforest.org/my-business?review=6756c0f9b9052872cc902dcc"
     }
   ]
 }
 ```
 
-### Review Text Formats
-
-Reviews can have two text formats:
-
-**Simple review** — has `text` (string or null) and optionally `title` (string or null):
-
-```json
-{
-  "name": "John D.",
-  "score": 5,
-  "title": "Great experience",
-  "text": "Excellent service!",
-  "platformType": "google"
-}
-```
-
-**Structured review** — has `texts[]` and/or `ratings[]` arrays instead of (or in addition to) `text`. Each item has `id` (topic key) and `text` (may contain basic HTML — sanitize before rendering):
-
-```json
-{
-  "name": "Jane S.",
-  "score": 4,
-  "title": "Mostly positive",
-  "texts": [
-    { "id": "pros", "text": "Great team and culture" },
-    { "id": "cons", "text": "Could improve communication" }
-  ],
-  "ratings": [
-    { "id": "workLife", "text": "Good balance overall" },
-    { "id": "salary", "text": "Competitive" }
-  ],
-  "platformType": "kununu"
-}
-```
-
-A review may have `texts` only, `ratings` only, or both. Combine them when rendering. If neither array is present, fall back to the plain `text` field.
-
-### Review Topic Keys
-
-Use these display labels for the topic `id` values:
-
-| Key | English Label |
-|-----|--------------|
-| `advice` | Advice |
-| `atmosphere` | Work atmosphere |
-| `career` | Career/further training |
-| `communication` | Communication |
-| `cons` | Cons |
-| `environment` | Environmental/social awareness |
-| `equality` | Equal rights |
-| `image` | Image |
-| `leadership` | Superiors' behavior |
-| `negative` | What I find bad about the employer |
-| `oldColleagues` | Interaction with older colleagues |
-| `positive` | What I find good about the employer |
-| `problems` | What problems does this product solve for you? |
-| `pros` | Pros |
-| `salary` | Salary/benefits |
-| `suggestion` | Suggestions for improvement |
-| `tasks` | Interesting tasks |
-| `teamwork` | Team spirit |
-| `whatDoYouDislike` | What do you dislike? |
-| `whatDoYouLikeTheBest` | What do you like best? |
-| `whatProblemsWereSolved` | What problems were solved? |
-| `workConditions` | Work conditions |
-| `workLife` | Work-life balance |
+Key notes:
+- Each review has only `{ name, score, text, date, platformType, url }`; `name`, `score` and `text` can be missing. `url` links to the review on the ReviewForest forest page.
+- Plain `text` only, no `title` and no `texts[]`/`ratings[]`. For Kununu, Glassdoor and G2 the text is flattened, shortened or empty, and OMR reviews have structured text only; the structured form comes with `GET /v1/widgets/{uuid}/reviews` and review trees.
+- `showReviewOnlyWithText=true` counts structured text as text, so a review can still arrive without `text`; skip those in your code too.
+- `score` is 1 to 5 and can have a decimal (OMR: halves like 4.5) or be missing on a few imported reviews; render stars only when `Number.isFinite(score)`.
+- This is the forest's review list, for views behind a login; public pages use [the widget review feed](#keyless-widget-routes).
 
 ---
 
 ## GET /v1/forests/{forestId}/trees
 
-List planted trees for a forest.
+List a forest's tree records. The list can include trees that are not settled yet, and with a Website-Widgets key the response doesn't show that status (`unPaid` is stripped), so take planted totals from the forest's aggregate counts and don't label a single row as a confirmed planting.
 
 **Query Parameters:**
 
@@ -348,7 +300,6 @@ List planted trees for a forest.
       "pageTreeUrl": "https://reviewforest.org/demo-page?review=...",
       "plantingProject": "Eden: People+Planet",
       "plantingProjectId": 2,
-      "invoiceNumber": "91F1C875-0047",
       "uniqueId": "6756c0f9b9052872cc902dcc"
     },
     {
@@ -361,7 +312,6 @@ List planted trees for a forest.
       "pageTreeUrl": "https://reviewforest.org/demo-page?review=...",
       "plantingProject": "Eden: People+Planet",
       "plantingProjectId": 2,
-      "invoiceNumber": "91F1C875-0038",
       "uniqueId": "b9914fbf-9fd0-4f71-97f5-c1794d444d38"
     }
   ]
@@ -369,13 +319,80 @@ List planted trees for a forest.
 ```
 
 Key notes:
-- Tree `type` is either `"review"` (planted from a review) or `"additionalTree"` (manually planted).
-- Review trees have `score`, `text`, `title`, `platformType`, and `url` (link to original review on the source platform). May also have `texts[]`/`ratings[]` for structured reviews (same format as in the reviews endpoint).
+- Tree `type` is either `"review"` (a tree for a review) or `"additionalTree"` (added manually).
+- The feed is not a complete review list: it holds only the reviews that planted a tree (a forest can pause or cap planting), plus the manually planted trees. For all reviews use `GET /v1/forests/{forestId}/reviews`.
+- Review trees have `score`, `text`, `title`, `platformType`, and `url` (link to the original review on the source platform). They may also carry `texts[]`/`ratings[]` for structured reviews — see [Structured review text](#structured-review-text) below.
+- On a public page, show trees only as counts or with their date and planting project; reviewer details from this feed belong behind a login.
+- Review trees can have `profilePicture`, the reviewer's photo URL (Google, Google Play and Facebook reviews); for its hosts see the Content Security Policy section of the skill.
 - Additional trees have `occasion` instead of review data.
 - `pageTreeUrl` — link to the tree on the ReviewForest forest page.
 - `url` — direct link to the original review on the source platform (only on review trees).
 
+### Structured review text
+
+Review-type trees carry the review text in one of two forms (`GET /v1/widgets/{uuid}/reviews` returns the same fields for every review a widget shows; see the [interactive documentation](https://reviewforest.org/apidoc/)):
+
+- **Simple** — the `text` field holds the full text as a string (with an optional `title`).
+- **Structured** — `texts[]` and/or `ratings[]` arrays (combine both if present) break the review down by topic. Items usually are `{ id, text }` (`text` may contain basic HTML — sanitize it); some Kununu items are plain strings, render those as they are. If neither array has entries, use the plain `text`. Common on Kununu, Glassdoor and G2.
+
+```json
+{
+  "type": "review",
+  "name": "Jane S.",
+  "score": 4,
+  "title": "Mostly positive",
+  "texts": [
+    { "id": "pros", "text": "Great team and culture" },
+    { "id": "cons", "text": "Could improve communication" }
+  ],
+  "ratings": [
+    { "id": "workLife", "text": "Good balance overall" },
+    { "id": "salary", "text": "Competitive" }
+  ],
+  "platformType": "kununu"
+}
+```
+
+
+#### Review topic keys
+
+Display labels for the topic `id` values. For any `id` not listed, humanize the key itself as a fallback (the list can grow):
+
+| Key | English Label |
+|-----|--------------|
+| `advice` | Advice |
+| `atmosphere` | Work atmosphere |
+| `career` | Career/further training |
+| `communication` | Communication |
+| `cons` | Cons |
+| `environment` | Environmental/social awareness |
+| `equality` | Equal rights |
+| `image` | Image |
+| `leadership` | Superiors' behavior |
+| `negative` | What I find bad about the employer |
+| `oldColleagues` | Interaction with older colleagues |
+| `positive` | What I find good about the employer |
+| `problems` | What problems does this product solve for you? |
+| `pros` | Pros |
+| `salary` | Salary/benefits |
+| `suggestion` | Suggestions for improvement |
+| `tasks` | Interesting tasks |
+| `teamwork` | Team spirit |
+| `whatDoYouDislike` | What do you dislike? |
+| `whatDoYouLikeTheBest` | What do you like best? |
+| `whatProblemsWereSolved` | What problems were solved? |
+| `workConditions` | Work conditions |
+| `workLife` | Work-life balance |
+
 ---
+
+## Keyless widget routes
+
+Both answer without an API key, because the embed widgets call them from every visitor's browser. Use them for anything shown on a public page.
+
+`GET /v1/widgets?uuids={uuid}` (several UUIDs comma-separated) returns `{ count, data: [widget] }`. Each widget carries its settings, its `forestId` and, under `data`, the forest summary: `score`, `reviewAmountOnPlatform` (the review count the badges show), `reviewAmount` (reviews imported into ReviewForest), `totalTreeAmount`, `slug`, `displaySettings`, and for single forests `platforms[]` (`type`, `name`, `keys`; missing when the forest has none). An unknown or deleted UUID answers `200` with `{ count: 0, data: [] }`, so check that the widget is there. Each call counts as an impression of the widget, so don't poll it.
+
+`GET /v1/widgets/{uuid}/reviews` returns the reviews that widget shows, paged (the reviews are in `data`). It applies the widget's dashboard filters and leaves out reviews whose reviewer asked to be anonymized. Optional query parameters: `page`, `pageSize` (1-100), `sortBy` (`date`, `name`, `score`), `order` (`asc`, `desc`), `showReviewOnlyWithText`, `keywordsInclude`, `keywordsExclude`, `minScore`; a parameter you pass replaces the widget's own setting. Each review carries `id`, `uniqueId`, `name`, `score`, `date`, `text`, `texts`, `title`, `ratings`, `platformType`, `platform`, `profilePicture`, `url`, `language` and `isVerified`, each only when it is set. This route is not counted as an impression.
 
 ## Forest Page URL
 
