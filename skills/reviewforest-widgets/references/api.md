@@ -14,7 +14,7 @@ apikey: YOUR_API_KEY
 
 ### The Website-Widgets key
 
-For website code, use a key with the access type **Website-Widgets**. Create it at https://app.reviewforest.org/integrations/public-api: click **Create new key**, set **Type of data access** to **Website-Widgets** (the default is **Read-only**), then click **Create key**. The account has to be activated first (plan chosen, payment details added); the dashboard asks for it otherwise. The key list shows each key's type in the **Data access** column. In the API this access type is the scope `website-display`.
+Create the key at https://app.reviewforest.org/integrations/public-api with the access type **Website-Widgets** (API scope `website-display`; the default is Read-only, and the account has to be activated first). The key list shows each key's type in the **Data access** column.
 
 A Website-Widgets key can only read, and only these seven routes:
 
@@ -28,11 +28,9 @@ A Website-Widgets key can only read, and only these seven routes:
 | `GET /v1/widgets/{uuid}` | one widget's settings and summary data |
 | `GET /v1/widgets/{uuid}/reviews` | the reviews one widget shows, after its dashboard filters. Public: it answers without any key |
 
-Any other route that needs a key answers this one with `401` or `403`. It can't write either: wherever a key is needed, methods other than `GET` get `403`. Server-side custom rendering uses the four forest routes; public pages use the keyless widget routes. Two widget calls answer without any key, because the embed widgets make them from every visitor's browser: `GET /v1/widgets/{uuid}/reviews` and `GET /v1/widgets?uuids=…`. Each call to `GET /v1/widgets/{uuid}` or `GET /v1/widgets?uuids=…` counts as an impression of those widgets, so don't poll them.
+Every other route that needs a key answers `401` or `403`, and methods other than `GET` get `403`. Two widget routes answer without any key; see [Keyless widget routes](#keyless-widget-routes).
 
-For this key type the responses leave out email addresses, billing and subscription references, and the access tokens and owner details of connected Google and Facebook accounts. Trees come without `invoiceNumber` and `unPaid`. Everything else the seven routes return stays readable: forest names and slugs, scores and counts, display settings, connected platforms with their listing IDs (`platforms[].keys`), reviews, trees with reviewer names and photos, widget settings, the account's company ID, plan and subscription status and the forest's planting limit (the widget routes return these even without a key), and recurring extra-tree settings.
-
-**Once the key is in a page, treat all of that as public.** Anyone can copy the key from the page source and call these routes, for **every** review forest in the account, not only the one the page shows. So call these routes on the server or at build time and keep the key out of the browser; for a public page the keyless widget routes are enough. Create a separate key for the website rather than reusing an existing one, so it can be deleted on its own. Never put a **Read-only** or **Full access** key into frontend code: those keys also read invoices and account details, and Full access can change data.
+The responses leave out email addresses, billing and subscription references, the access tokens and owner details of connected Google and Facebook accounts, and the tree fields `invoiceNumber` and `unPaid`. Everything else these routes return is readable for **every** forest in the account, including platform listing IDs (`platforms[].keys`), widget settings, the account's company ID, plan and subscription status, and each forest's planting limit. So keep the key on the server or in the build, and create a separate key for the website so it can be deleted on its own. Never put a **Read-only** or **Full access** key into frontend code: those also read invoices and account details, and Full access can change data.
 
 ## Pagination
 
@@ -259,11 +257,12 @@ List reviews for a forest.
 }
 ```
 
-Each review has these fields and no others: `{ name, score, text, date, platformType, url }`; `name`, `score` and `text` can be missing; `url` links to the review on the ReviewForest forest page. This endpoint returns the plain `text` only — it does **not** return `title` or the structured `texts[]`/`ratings[]` arrays. For employer and software platforms (Kununu, Glassdoor, G2) that plain `text` is a flattened or shortened version, or empty: Kununu reviews join their topics into one string with the topic keys in parentheses, Glassdoor reviews carry only the summary. The topic-by-topic content comes with review-type **trees** and with `GET /v1/widgets/{uuid}/reviews` — see [Structured review text](#structured-review-text) under the trees endpoint. `text` is missing or `null` when the review has no plain text, for example a rating without written text, or an OMR review (OMR reviews have only structured text). `showReviewOnlyWithText=true` counts structured text as text, so such reviews can still appear in the filtered list without `text`; skip them client-side too.
-
-When present, `score` is a number from 1 to 5 and can have a decimal (OMR reviews, for example, come in halves like 4.5). It can be missing for a few imported reviews whose rating could not be read (Amazon, for example), so render stars only when `Number.isFinite(score)`.
-
-This is the review list of the forest. Use it, not the trees feed, when the user wants all reviews. For a list on a public page, use `GET /v1/widgets/{uuid}/reviews` instead (see [Keyless widget routes](#keyless-widget-routes)): it applies the widget's filters and leaves out reviews whose reviewer asked to be anonymized. That holds for pages rendered on the server or at build time too; keep `/reviews` for views behind a login.
+Key notes:
+- Each review has only `{ name, score, text, date, platformType, url }`; `name`, `score` and `text` can be missing. `url` links to the review on the ReviewForest forest page.
+- Plain `text` only, no `title` and no `texts[]`/`ratings[]`. For Kununu, Glassdoor and G2 the text is flattened, shortened or empty, and OMR reviews have structured text only; the structured form comes with `GET /v1/widgets/{uuid}/reviews` and review trees.
+- `showReviewOnlyWithText=true` counts structured text as text, so a review can still arrive without `text`; skip those in your code too.
+- `score` is 1 to 5 and can have a decimal (OMR: halves like 4.5) or be missing on a few imported reviews; render stars only when `Number.isFinite(score)`.
+- This is the forest's review list, for views behind a login; public pages use [the widget review feed](#keyless-widget-routes).
 
 ---
 
@@ -323,19 +322,18 @@ Key notes:
 - Tree `type` is either `"review"` (a tree for a review) or `"additionalTree"` (added manually).
 - The feed is not a complete review list: it holds only the reviews that planted a tree (a forest can pause or cap planting), plus the manually planted trees. For all reviews use `GET /v1/forests/{forestId}/reviews`.
 - Review trees have `score`, `text`, `title`, `platformType`, and `url` (link to the original review on the source platform). They may also carry `texts[]`/`ratings[]` for structured reviews — see [Structured review text](#structured-review-text) below.
-- On a public page, show trees only as counts or with their date and planting project, and take reviews from `GET /v1/widgets/{uuid}/reviews`. A review tree's reviewer details (name, photo, text, review link, `pageTreeUrl`) belong behind a login: the feed can still hold a copy of a review whose reviewer asked to be anonymized, and its rows can't be matched to widget reviews reliably.
-- Review trees can also have `profilePicture`, the reviewer's photo URL, when the platform provides one (Google, Google Play and Facebook reviews). Today it points at Google's or Facebook's image servers (`*.googleusercontent.com`, `*.ggpht.com`, `*.fbcdn.net`, `*.fbsbx.com`). After an upcoming ReviewForest release it points at `https://api.reviewforest.org` instead (photos already hosted on `reviewforest.org` or its subdomains keep their address), and photos from any other host are left out. If the page has a Content Security Policy that restricts `img-src`, allow `https://api.reviewforest.org` there now, plus those platform hosts for as long as photos come from them, and any `reviewforest.org` image origin that shows up in the feed.
+- On a public page, show trees only as counts or with their date and planting project; reviewer details from this feed belong behind a login.
+- Review trees can have `profilePicture`, the reviewer's photo URL (Google, Google Play and Facebook reviews); for its hosts see the Content Security Policy section of the skill.
 - Additional trees have `occasion` instead of review data.
 - `pageTreeUrl` — link to the tree on the ReviewForest forest page.
 - `url` — direct link to the original review on the source platform (only on review trees).
-- With a Website-Widgets key, the billing fields `invoiceNumber` and `unPaid` are stripped from the response.
 
 ### Structured review text
 
 Review-type trees carry the review text in one of two forms (`GET /v1/widgets/{uuid}/reviews` returns the same fields for every review a widget shows; see the [interactive documentation](https://reviewforest.org/apidoc/)):
 
 - **Simple** — the `text` field holds the full text as a string (with an optional `title`).
-- **Structured** — `texts[]` and/or `ratings[]` arrays break the review down by topic. Each item usually has `id` (topic key) and `text` (may contain basic HTML — sanitize before rendering); some Kununu items are plain strings, so render a string item as is, skip empty items, and fall back to the plain `text` when no topic content is left. Common on employer/product platforms (Kununu, Glassdoor, G2).
+- **Structured** — `texts[]` and/or `ratings[]` arrays (combine both if present) break the review down by topic. Items usually are `{ id, text }` (`text` may contain basic HTML — sanitize it); some Kununu items are plain strings, render those as they are. If neither array has entries, use the plain `text`. Common on Kununu, Glassdoor and G2.
 
 ```json
 {
@@ -355,7 +353,6 @@ Review-type trees carry the review text in one of two forms (`GET /v1/widgets/{u
 }
 ```
 
-A tree may have `texts` only, `ratings` only, or both — combine them when rendering. If neither array has entries, fall back to the plain `text` field.
 
 #### Review topic keys
 
