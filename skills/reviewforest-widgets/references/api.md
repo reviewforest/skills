@@ -32,6 +32,16 @@ Every other route that needs a key answers `401` or `403`, and methods other tha
 
 The responses leave out email addresses, billing and subscription references, the access tokens and owner details of connected Google and Facebook accounts, and the tree fields `invoiceNumber` and `unPaid`. Everything else these routes return is readable for **every** forest in the account, including platform listing IDs (`platforms[].keys`), widget settings, the account's company ID, plan and subscription status, and each forest's planting limit. So keep the key on the server or in the build, and create a separate key for the website so it can be deleted on its own. Never put a **Read-only** or **Full access** key into frontend code: those also read invoices and account details, and Full access can change data.
 
+### Set your own User-Agent
+
+In server-side code, always send a descriptive `User-Agent` header instead of the HTTP library's default:
+
+```python
+req = urllib.request.Request(url, headers={"apikey": API_KEY, "User-Agent": "my-website/1.0"})
+```
+
+`api.reviewforest.org` sits behind Cloudflare, which can reject generic library defaults such as `Python-urllib/3.x` with HTTP 403 and the body `error code: 1010`. That response comes from Cloudflare, not the API, so it is not a key or scope problem.
+
 ## Pagination
 
 The forest list endpoints support pagination via query parameters:
